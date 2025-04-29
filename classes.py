@@ -31,25 +31,12 @@ class Frequency:
     def minimal_str(self):
         return f"{self.char}{self.delimiter}{self.frequency}"
 
-    
-def freq_list_to_file(freqs: list["Frequency"], filepath: str):
-    lines = [f"{f.hex}{Frequency.delimiter}{f.frequency}" for f in freqs]
-    out_path = Path(filepath)
-    out_path.write_text("\n".join(lines))
-
-
-def freq_list_from_file(filepath: str, invert: bool = False) -> dict[str, float]:
-    path = Path(filepath)
-    if not path.exists(): raise FileNotFoundError(f"Can't find file {path.absolute()}")
-    lines = path.read_text().splitlines()
-    results = {}
-    for line in lines:
-        symbol_hex, freq = line.split(Frequency.delimiter)
-        symbol = binascii.unhexlify(symbol_hex).decode()
-        freq = float(freq)
-        if invert: results[symbol] = 1 if freq == 0 else 1/freq
-        else: results[symbol] = freq
-    return results
+    @staticmethod
+    def from_jarray(jarray: list[dict]) -> list["Frequency"]:
+        out: list["Frequency"] = []
+        for entry in jarray:
+            out.append(Frequency(**entry))
+        return out
 
 
 

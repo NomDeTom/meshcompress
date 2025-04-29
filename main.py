@@ -9,8 +9,9 @@ from statistics import mean
 from packet import Packet
 from portnum import PortNum
 from compressions import string_compressors
-from results import Measure, Frequency, freq_list_to_file, stat_types
+from classes import Measure, Frequency, stat_types
 import pandas as pd
+from joblib import Parallel, delayed
 
 RUN_MEASURE_COMPRESSIONS = True
 RUN_FREQ_ANALYSIS = False
@@ -18,7 +19,8 @@ RUN_FREQ_ANALYSIS = False
 PACKET_SOURCE = Path("packetlog.txt")
 COMPRESSION_STATS_PATH = Path("compression_stats.json")
 PAYLOAD_FREQ_STATS_PATH = Path("freq_stats.json")
-TEXT_STATS_PATH = Path("text_stats.txt")
+
+PORTNUM_FILTER = []
 
 def measure_frequencies() -> list[Frequency]:
     packets = packets_from_file(PACKET_SOURCE)
@@ -86,13 +88,29 @@ def measure_compressors() -> list[Measure]:
     print("Running compression tests...")
     for compressor, func in string_compressors.items():
         print(f"Testing using {compressor}...")
+        t0 = pc()
         for pn, pn_packs in packets_by_portnum.items():
+            if PORTNUM_FILTER:
+                if pn.value not in PORTNUM_FILTER:
+                    continue
             try:
-                lengths = sorted([len(func(packet.payload_str)) for packet in pn_packs])
+                print(f" - Compressing {len(pn_packs):,} packets for {pn.name}...")
+                t1 = pc()
+                if len(pn_packs) > 10_000:
+                    # I picked 32 DoP because that's how many logical cores my CPU has.
+                    compressed = Parallel(n_jobs=32, verbose=1)(delayed(func)(packet.payload_str) for packet in pn_packs)
+                else:
+                    compressed = [func(packet.payload_str) for packet in pn_packs]
+                elapsed = pc() - t1
+                lengths = sorted(len(p) for p in compressed)  # Sorting so we can get mode
+                results.append(Measure(pn, compressor, "Elapsed (s)", elapsed))
                 for measurement_name, measure_func in stat_types.items():
                     results.append(Measure(pn, compressor, measurement_name, measure_func(lengths)))
             except Exception as ex:
-                print(f"Error encountered while compressing {pn} with {compressor}: {ex}")
+                print(f"Error encountered while testing {pn} packets with {compressor}: {ex}")
+        elapsed = pc() - t0
+        print(f" - Total time for {compressor} was {elapsed:,.2f} seconds.")
+        print()
     return results
 
 if __name__ == "__main__":
@@ -113,21 +131,11 @@ if __name__ == "__main__":
             these_freqs = [f for f in frequencies if f.port_num == pn]
             these_freqs.sort(key=lambda f: f.frequency, reverse=True)
             freq_by_port[f"{pn.value}/{pn.name}"] = these_freqs
-            if pn == PortNum.TEXT_MESSAGE:
-                freq_list_to_file(these_freqs, TEXT_STATS_PATH)
         PAYLOAD_FREQ_STATS_PATH.write_bytes(orjson.dumps(freq_by_port, option=orjson.OPT_INDENT_2))
-
-
-
-    # pp(measurements, indent=4)  # DEBUG
-    
+  
     df = pd.DataFrame(measurements)
     print(df)
-    
-    print()
-    print("Test Analysis for TEXT_MESSAGE")
-    text_means = df[df["port_num"] == 1][df["function"] == "mean"]
-    print(text_means)
+    print("Done.")
 
 
 
