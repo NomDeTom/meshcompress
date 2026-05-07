@@ -31,6 +31,7 @@ class PortNum(Enum):
     PRIVATE_APP = 256
     ATAK_FORWARDER = 257
     MAX = 511
+    TEXT_EXTRACTED = -1  # Synthetic: raw text content extracted from TEXT_MESSAGE payloads
 
     def get_all(self) -> dict[str,int]:
         return PortNum.__members__.items()

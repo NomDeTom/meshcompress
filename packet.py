@@ -50,6 +50,29 @@ class Packet:
     def payload_str(self) -> str:
         return self.payload.decode(errors="ignore")
 
+    def extract_data_payload(self) -> bytes | None:
+        """Extract the inner payload bytes from the protobuf Data message (field 2)."""
+        data = self.payload
+        i = 0
+        while i < len(data):
+            tag, i = Packet._parse_varint(data, i)
+            field_number = tag >> 3
+            wire_type = tag & 0x07
+            if wire_type == 0:  # varint - skip
+                _, i = Packet._parse_varint(data, i)
+            elif wire_type == 2:  # length-delimited
+                length, i = Packet._parse_varint(data, i)
+                if field_number == 2:
+                    return data[i:i + length]
+                i += length
+            elif wire_type == 1:  # 64-bit fixed
+                i += 8
+            elif wire_type == 5:  # 32-bit fixed
+                i += 4
+            else:
+                break
+        return None
+
 
     @staticmethod
     def parse_varint(data: bytes, offset: int = 0):
